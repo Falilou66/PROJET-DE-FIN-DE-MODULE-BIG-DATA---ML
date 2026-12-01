@@ -1,0 +1,77 @@
+name: bigdata-olist
+
+x-spark-common: &spark-common
+  build:
+    context: ./docker
+    dockerfile: Dockerfile.spark
+  image: olist-spark:3.5.3
+  volumes:
+    - ./data:/data
+    - ./work:/work
+  networks: [bigdata]
+
+services:
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka
+    ports:
+      - "29092:29092"   # accès depuis l'hôte (producteur)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks: [bigdata]
+
+  spark-master:
+    <<: *spark-common
+    container_name: spark-master
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.master.Master --host spark-master
+    ports:
+      - "8080:8080"   # UI master
+      - "7077:7077"
+
+  spark-worker-1:
+    <<: *spark-common
+    container_name: spark-worker-1
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 --cores 2 --memory 2g --webui-port 8081
+    ports:
+      - "8081:8081"
+    depends_on: [spark-master]
+
+  spark-worker-2:
+    <<: *spark-common
+    container_name: spark-worker-2
+    command: /opt/spark/bin/spark-class org.apache.spark.deploy.worker.Worker spark://spark-master:7077 --cores 2 --memory 2g --webui-port 8082
+    ports:
+      - "8082:8082"
+    depends_on: [spark-master]
+
+  jupyter:
+    <<: *spark-common
+    container_name: jupyter
+    hostname: jupyter
+    command: jupyter lab --ip=0.0.0.0 --port=8888 --no-browser --allow-root --notebook-dir=/work --IdentityProvider.token=${JUPYTER_TOKEN:-olist}
+    ports:
+      - "8888:8888"
+      - "4040:4040"   # UI de l'application Spark (driver)
+    environment:
+      SPARK_MASTER: spark://spark-master:7077
+      KAFKA_BOOTSTRAP: kafka:9092
+    depends_on: [spark-master, kafka]
+
+networks:
+  bigdata:
+
+volumes:
+  kafka-data:

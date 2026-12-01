@@ -1,0 +1,25 @@
+FROM apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+
+USER root
+
+# --- Connecteur Kafka pour Spark 3.5.3 (jars pré-installés : pas de téléchargement au runtime) ---
+ARG SPARK_VERSION=3.5.3
+ARG MVN=https://repo1.maven.org/maven2
+RUN set -eux; cd /opt/spark/jars; \
+    apt-get update && apt-get install -y --no-install-recommends curl procps && rm -rf /var/lib/apt/lists/*; \
+    curl -fsSLO ${MVN}/org/apache/spark/spark-sql-kafka-0-10_2.12/${SPARK_VERSION}/spark-sql-kafka-0-10_2.12-${SPARK_VERSION}.jar; \
+    curl -fsSLO ${MVN}/org/apache/spark/spark-token-provider-kafka-0-10_2.12/${SPARK_VERSION}/spark-token-provider-kafka-0-10_2.12-${SPARK_VERSION}.jar; \
+    curl -fsSLO ${MVN}/org/apache/kafka/kafka-clients/3.4.1/kafka-clients-3.4.1.jar; \
+    curl -fsSLO ${MVN}/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar
+
+# --- Dépendances Python : installées dans TOUTES les images (master, workers, jupyter) ---
+# Les workers exécutent les tâches XGBoost : xgboost doit y être présent.
+COPY requirements.txt /tmp/requirements.txt
+RUN pip3 install --no-cache-dir -r /tmp/requirements.txt
+
+ENV PYSPARK_PYTHON=python3 \
+    PYSPARK_DRIVER_PYTHON=python3 \
+    SPARK_HOME=/opt/spark \
+    PYTHONPATH=/opt/spark/python:/opt/spark/python/lib/py4j-0.10.9.7-src.zip
+
+WORKDIR /work

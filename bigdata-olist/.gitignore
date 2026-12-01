@@ -1,0 +1,8 @@
+.env
+data/
+*.pem
+*.key
+.aws/
+__pycache__/
+.ipynb_checkpoints/
+work/**/checkpoints/
